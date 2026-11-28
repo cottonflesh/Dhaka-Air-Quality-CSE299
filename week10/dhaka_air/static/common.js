@@ -25,7 +25,7 @@ function renderHeader(subtitle){
       <a href="/" class="flex items-center gap-3.5">
         <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-cyan-500 to-blue-600 flex items-center justify-center text-white shadow-lg shadow-cyan-500/20"><i class="fa-solid fa-wind text-xl"></i></div>
         <div>
-          <div class="flex items-center gap-2"><span class="text-lg font-bold text-white">Dhaka Air Quality</span><span class="bg-cyan-950 text-cyan-400 text-[10px] font-bold px-2 py-0.5 rounded border border-cyan-800/60">CSE299 • WEEK 10</span></div>
+          <div class="flex items-center gap-2"><span class="text-lg font-bold text-white">Dhaka Air Quality</span><span class="bg-cyan-950 text-cyan-400 text-[10px] font-bold px-2 py-0.5 rounded border border-cyan-800/60">CSE299</span></div>
           <p class="text-xs text-slate-400">${subtitle}</p>
         </div>
       </a>

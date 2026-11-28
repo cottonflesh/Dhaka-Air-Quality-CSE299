@@ -9,6 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body class="min-h-screen antialiased">
@@ -32,6 +34,24 @@
     <div class="card p-4"><div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Mean PM2.5</div><div class="mt-1"><span id="kMean" class="text-2xl font-black text-amber-400 metric">—</span> <span class="text-xs text-slate-500">µg/m³</span></div><div id="kMedian" class="text-[11px] text-slate-400">—</div></div>
     <div class="card p-4"><div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Unhealthy days or worse</div><div id="kUnhealthy" class="text-2xl font-black text-rose-400 metric mt-1">—</div><div id="kDays" class="text-[11px] text-slate-400">—</div></div>
     <div class="card p-4"><div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Latest reading in range</div><div class="mt-1"><span id="kLatest" class="text-2xl font-black text-cyan-400 metric">—</span> <span class="text-xs text-slate-500">µg/m³</span></div><div id="kLatestWhen" class="text-[11px] text-slate-400">—</div></div>
+  </section>
+
+  <section class="card p-5 space-y-3" aria-label="Monitoring station map">
+    <div class="flex flex-wrap justify-between items-start gap-3">
+      <div>
+        <h2 class="text-sm font-bold text-white"><i class="fa-solid fa-map-location-dot text-cyan-400 mr-2"></i>Monitoring stations map</h2>
+        <p class="text-[11px] text-slate-400 mt-1">Historical PM2.5 means and data coverage for the selected period</p>
+      </div>
+      <span class="text-[11px] text-slate-500">CAMS-1 / CAMS-2 / CAMS-3</span>
+    </div>
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div class="lg:col-span-2">
+        <div id="stationMap" class="station-map" role="region" aria-label="Dhaka monitoring stations on a map"></div>
+      </div>
+      <div id="stationMapList" class="station-map-list" aria-label="Select a monitoring station"></div>
+    </div>
+    <p id="stationMapNote" class="text-[11px] text-slate-400">Loading station measurements…</p>
+    <p class="text-[10px] text-slate-500">Station coordinates: <a href="https://doe.gov.bd/sites/default/files/files/doe.portal.gov.bd/publications/59b09c3e_119a_4a97_874d_131f897efd00/2025-06-18-04-14-d30c1d943175cb1933ccd565590db160.pdf" target="_blank" rel="noopener noreferrer" class="text-cyan-400 hover:underline">Department of Environment, CAMS-1 to CAMS-3</a>. Map base: OpenStreetMap (internet required). Values are historical PM2.5 measurements, not live AQI.</p>
   </section>
 
   <section class="card p-5 space-y-3">
@@ -96,6 +116,7 @@
 </main>
 
 <script src="/static/common.js"></script>
+<script src="/static/station_map.js"></script>
 <script>
 renderHeader('Historical measurements, model results and forecasts for Dhaka PM2.5');
 const state = {frequency:'month', horizon:24, meta:null};
@@ -132,6 +153,20 @@ async function loadSummary(){
   $('varTable').innerHTML = s.variables.map(v => `<tr><td class="py-1.5 pr-3 font-semibold text-slate-200">${v.variable}</td><td class="pr-3 text-slate-500">${v.unit}</td><td class="pr-3 text-right">${fmt(v.coverage_pct)}%</td><td class="pr-3 text-right">${fmt(v.mean)}</td><td class="pr-3 text-right">${fmt(v.median)}</td><td class="pr-3 text-right">${fmt(v.p95)}</td><td class="text-right">${fmt(v.max)}</td></tr>`).join('');
   $('stationTable').innerHTML = s.station_rows.map((r, i) => `<tr><td class="py-1.5 pr-3 font-semibold" style="color:${stationColor(r.station, i)}">${escapeHtml(r.station)}</td><td class="pr-3 text-right">${r.records.toLocaleString()}</td><td class="pr-3 text-right">${fmt(r.pm25_coverage_pct)}%</td><td class="text-right">${fmt(r.pm25_mean)}</td></tr>`).join('') || '<tr><td colspan="4" class="py-2 text-slate-500">No records in range</td></tr>';
   $('dataNote').textContent = s.note;
+}
+
+async function loadStationMap(){
+  // Keep all available stations visible on the map, even if a station is selected
+  // in the dashboard. Mark the selected station and allow click-to-filter.
+  const s = await api('/api/dashboard/summary?' + query({station:'All'}));
+  DhakaStationMap.update({
+    stations: state.meta.stations,
+    stationRows: s.station_rows,
+    selected: $('station').value,
+    start: s.start,
+    end: s.end,
+    onSelect: name => { $('station').value = name; refreshFiltered(); }
+  });
 }
 
 async function loadTrend(){
@@ -192,7 +227,7 @@ async function loadExample(){
 
 async function refreshFiltered(){
   showMessage(err, null);
-  try { await Promise.all([loadSummary(), loadTrend(), loadProfiles(), loadAqi()]); }
+  try { await Promise.all([loadSummary(), loadTrend(), loadProfiles(), loadAqi(), loadStationMap()]); }
   catch (e) { showMessage(err, e.message); }
 }
 async function refreshModels(){
