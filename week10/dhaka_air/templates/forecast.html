@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PM2.5 Forecast</title>
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="min-h-screen antialiased">
+<main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+  <section class="card p-5 space-y-4">
+    <div><h1 class="text-lg font-bold text-white">24-hour and 7-day PM2.5 forecast</h1>
+      <p class="text-sm text-slate-400">Uses the past 168 hourly readings. Load them from a dataset to compare the forecast with what was actually measured, or paste your own.</p></div>
+    <div class="grid grid-cols-2 lg:grid-cols-5 gap-3 text-xs items-end">
+      <label class="space-y-1 col-span-2"><span class="label">Dataset</span><select id="dataset" class="field"></select></label>
+      <label class="space-y-1"><span class="label">Station</span><select id="station" class="field"></select></label>
+      <label class="space-y-1"><span class="label">Last observed day (until 23:00)</span><input id="day" type="date" class="field" /></label>
+      <label class="space-y-1"><span class="label">Forecast length</span><select id="horizon" class="field"><option value="24">Next 24 hours</option><option value="168">Next 7 days</option></select></label>
+    </div>
+    <div class="flex flex-wrap gap-4 items-center text-xs">
+      <span class="label">Methods</span>
+      <label class="flex items-center gap-1.5"><input type="checkbox" class="method" value="Gradient boosting" checked> Gradient boosting</label>
+      <label class="flex items-center gap-1.5"><input type="checkbox" class="method" value="Daily repeat" checked> Daily repeat</label>
+      <label class="flex items-center gap-1.5"><input type="checkbox" class="method" value="Persistence" checked> Persistence</label>
+      <span class="flex-1"></span>
+      <button id="loadBtn" type="button" class="btn-ghost"><i class="fa-solid fa-download mr-1"></i>Load measured history</button>
+      <button id="forecastBtn" type="button" class="btn-primary text-xs px-6"><i class="fa-solid fa-chart-line mr-1"></i>Forecast</button>
+    </div>
+    <details class="text-xs"><summary class="cursor-pointer text-slate-300 font-semibold">Past 168 hourly readings (<span id="historyCount">0</span> entered)</summary>
+      <textarea id="history" rows="4" class="field mt-2 font-mono text-[11px]" placeholder="168 readings, oldest first, comma or newline separated. Use null for a missing hour."></textarea></details>
+    <p id="msg" class="hidden"></p>
+  </section>
+
+  <section class="card p-5 space-y-3">
+    <div class="flex flex-wrap justify-between items-center gap-2">
+      <div class="text-sm font-bold text-white" id="chartTitle"><i class="fa-solid fa-chart-line text-cyan-400 mr-2"></i>Forecast</div>
+      <div class="flex gap-2 items-center"><button id="csvBtn" type="button" class="chip"><i class="fa-solid fa-file-csv mr-1"></i>CSV</button><button class="png-btn" data-png="chart"><i class="fa-solid fa-image mr-1"></i>PNG</button></div>
+    </div>
+    <div class="h-80"><canvas id="chart"></canvas></div>
+    <p class="text-[11px] text-slate-500">The last 48 measured hours are shown before the forecast start. Values in µg/m³, not official AQI.</p>
+  </section>
+
+  <section class="card p-5 overflow-x-auto">
+    <div class="text-sm font-bold text-white mb-3"><i class="fa-solid fa-scale-balanced text-indigo-400 mr-2"></i>Accuracy against measured values</div>
+    <table class="w-full text-xs metric"><thead class="text-slate-400 text-left"><tr><th class="py-1.5 pr-3">Method</th><th class="pr-3 text-right">MAE</th><th class="pr-3 text-right">RMSE</th><th class="pr-3 text-right">Mean forecast</th><th class="text-right">Scored hours</th></tr></thead><tbody id="scoreTable" class="divide-y divide-slate-800"><tr><td colspan="5" class="py-2 text-slate-500">Load measured history from a dataset to compare forecasts with what happened.</td></tr></tbody></table>
+  </section>
+</main>
+
+<script src="/static/common.js"></script>
+<script>
+renderHeader('24-hour and 7-day PM2.5 forecasts from the last week of readings');
+let loaded = null, last = null;
+const msg = $('msg');
+
+function parseHistory(){
+  const tokens = $('history').value.split(/[\s,;]+/).filter(Boolean);
+  return tokens.map(t => ['null', 'nan', ''].includes(t.toLowerCase()) ? null : Number(t));
+}
+$('history').addEventListener('input', () => { $('historyCount').textContent = parseHistory().length; loaded = null; });
+
+async function loadStations(){
+  const meta = await api('/api/dashboard/meta?dataset=' + encodeURIComponent($('dataset').value));
+  $('station').innerHTML = meta.stations.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+  $('day').min = meta.first_day; $('day').max = meta.last_day;
+  if (!$('day').value || $('day').value > meta.last_day || $('day').value < meta.first_day) {
+    const last = new Date(meta.last_day); last.setDate(last.getDate() - 14);
+    $('day').value = last.toISOString().slice(0, 10) < meta.first_day ? meta.first_day : last.toISOString().slice(0, 10);
+  }
+}
+
+async function loadHistory(){
+  showMessage(msg, null);
+  try {
+    const h = await api(`/api/forecast/history?${new URLSearchParams({dataset:$('dataset').value, station:$('station').value, day:$('day').value, horizon:168})}`);
+    loaded = h;
+    $('history').value = h.history.map(v => v === null ? 'null' : v).join(', ');
+    $('historyCount').textContent = h.history.length;
+    const ok = h.history_coverage_pct >= 70 && h.latest_present;
+    showMessage(msg, `Loaded ${h.station} up to ${h.origin.replace('T', ' ').slice(0, 16)}: ${h.history_coverage_pct}% of the past week measured` +
+      (h.actual_coverage_pct ? `, ${h.actual_coverage_pct}% of the following week available for comparison.` : '; no measurements after this day.') +
+      (ok ? '' : ' A forecast needs at least 70% and a reading at 23:00 — try another day.'), ok ? 'info' : 'warn');
+    return ok;
+  } catch (e) { showMessage(msg, e.message); return false; }
+}
+
+async function runForecast(){
+  const history = parseHistory();
+  if (history.length !== 168) { showMessage(msg, `Enter exactly 168 hourly readings (received ${history.length}). Use "Load measured history" to fill them.`); return; }
+  const methods = [...document.querySelectorAll('.method:checked')].map(c => c.value);
+  if (!methods.length) { showMessage(msg, 'Pick at least one method.'); return; }
+  const horizon = Number($('horizon').value);
+  $('forecastBtn').disabled = true;
+  try {
+    const r = await postJSON('/api/forecast', {history, station:$('station').value, origin:$('day').value + 'T23:00:00', horizon, methods});
+    last = r;
+    const measured = loaded && loaded.origin === r.origin && loaded.station === r.station ? loaded.actual.slice(0, horizon) : null;
+    const pastHours = 48, past = history.slice(-pastHours);
+    const pastLabels = past.map((_, i) => new Date(new Date(r.origin).getTime() - (pastHours - 1 - i) * 3600e3));
+    const labels = [...pastLabels.map(d => localLabel(d)), ...r.timestamps.map(t => t.slice(5, 16).replace('T', ' '))];
+    const pad = n => Array(n).fill(null);
+    const datasets = [{label:'Measured (past)', data:[...past, ...pad(horizon)], borderColor:'#64748b', backgroundColor:'#64748b', borderWidth:1.5, pointRadius:0}];
+    if (measured) datasets.push({label:'Measured', data:[...pad(pastHours), ...measured], borderColor:MODEL_COLORS.Measured, backgroundColor:MODEL_COLORS.Measured, borderWidth:2, borderDash:[4, 3], pointRadius:0});
+    for (const [name, values] of Object.entries(r.forecasts)) datasets.push({label:name, data:[...pad(pastHours), ...values], borderColor:MODEL_COLORS[name], backgroundColor:MODEL_COLORS[name], borderWidth:2, pointRadius:0, tension:.15});
+    draw('chart', {type:'line', data:{labels, datasets}, options:lineOptions('PM2.5 (µg/m³)')});
+    $('chartTitle').innerHTML = `<i class="fa-solid fa-chart-line text-cyan-400 mr-2"></i>${escapeHtml(r.station)}: ${horizon === 24 ? 'next 24 hours' : 'next 7 days'} from ${r.origin.slice(0, 16).replace('T', ' ')}`;
+    scoreTable(r, measured);
+    showMessage(msg, r.note, 'info');
+  } catch (e) { showMessage(msg, e.message); }
+  finally { $('forecastBtn').disabled = false; }
+}
+function localLabel(d){ const p = n => String(n).padStart(2, '0'); return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:00`; }
+
+function scoreTable(r, measured){
+  const rows = Object.entries(r.forecasts).map(([name, values]) => {
+    const mean = values.reduce((a, b) => a + b, 0) / values.length;
+    if (!measured) return `<tr><td class="py-1.5 pr-3" style="color:${MODEL_COLORS[name]}">${name}</td><td class="pr-3 text-right">—</td><td class="pr-3 text-right">—</td><td class="pr-3 text-right">${fmt(mean)}</td><td class="text-right">0</td></tr>`;
+    const diffs = values.map((v, i) => measured[i] === null ? null : v - measured[i]).filter(d => d !== null);
+    const mae = diffs.reduce((a, d) => a + Math.abs(d), 0) / diffs.length;
+    const rmse = Math.sqrt(diffs.reduce((a, d) => a + d * d, 0) / diffs.length);
+    return `<tr><td class="py-1.5 pr-3 font-semibold" style="color:${MODEL_COLORS[name]}">${name}</td><td class="pr-3 text-right">${fmt(mae, 2)}</td><td class="pr-3 text-right">${fmt(rmse, 2)}</td><td class="pr-3 text-right">${fmt(mean)}</td><td class="text-right">${diffs.length}</td></tr>`;
+  });
+  $('scoreTable').innerHTML = rows.join('') + (measured ? '' : '<tr><td colspan="5" class="py-2 text-slate-500">No measured values to compare with (history was typed in, or the day is at the end of the dataset).</td></tr>');
+}
+
+$('csvBtn').addEventListener('click', () => {
+  if (!last) return;
+  const names = Object.keys(last.forecasts);
+  const measured = loaded && loaded.origin === last.origin && loaded.station === last.station ? loaded.actual : null;
+  const rows = last.timestamps.map((t, i) => [t, ...names.map(n => last.forecasts[n][i]), measured ? measured[i] : '']);
+  downloadText(toCSV(['timestamp', ...names, 'measured'], rows), `forecast_${last.station}_${last.horizon_hours}h_${last.origin.slice(0, 10)}.csv`);
+});
+$('loadBtn').addEventListener('click', loadHistory);
+$('forecastBtn').addEventListener('click', runForecast);
+$('dataset').addEventListener('change', async () => { setActiveDataset($('dataset').value); loaded = null; await loadStations().catch(e => showMessage(msg, e.message)); });
+
+(async () => {
+  try {
+    await fillDatasetSelect($('dataset'));
+    await loadStations();
+    if ($('dataset').value === 'cams-bd') { $('station').value = 'BARC'; $('day').value = '2024-01-20'; }  // a fully measured week either side
+    if (await loadHistory()) await runForecast();
+  } catch (e) { showMessage(msg, e.message); }
+})();
+</script>
+</body>
+</html>

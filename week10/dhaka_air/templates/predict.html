@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Next-hour Predictor</title>
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="min-h-screen antialiased">
+<main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+  <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <form id="form" class="lg:col-span-5 card p-5 space-y-4" novalidate>
+      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+        <div class="text-sm font-bold text-white"><i class="fa-solid fa-clock-rotate-left text-cyan-400 mr-2"></i>Inputs at hour t</div>
+        <button id="exampleBtn" type="button" class="text-xs text-cyan-400 hover:text-cyan-300">Load example</button>
+      </div>
+      <div class="grid grid-cols-2 gap-3 text-xs">
+        <label class="space-y-1"><span class="label">Station</span><select id="location" class="field"><option value="BARC">BARC / Farmgate</option><option value="Darussalam">Darussalam / Mirpur</option><option value="DoE">DoE / Agargaon</option></select></label>
+        <label class="space-y-1"><span class="label">Time t</span><input id="datetime" type="datetime-local" class="field" required /></label>
+      </div>
+      <div class="bg-cyan-950/20 border border-cyan-900/50 rounded-xl p-3">
+        <div class="text-[10px] font-black uppercase tracking-wider text-cyan-400 mb-2">PM2.5 history (µg/m³)</div>
+        <div class="grid grid-cols-2 gap-3 text-xs" id="historyFields"></div>
+      </div>
+      <div class="grid grid-cols-2 gap-3 text-xs" id="mainFields"></div>
+      <details class="bg-slate-950/50 border border-slate-800 rounded-xl p-3 text-xs">
+        <summary class="cursor-pointer font-semibold text-slate-300">Advanced optional predictors</summary>
+        <div class="grid grid-cols-2 gap-3 mt-3" id="advancedFields"></div>
+        <p class="mt-2 text-slate-500">Blank fields are filled by the model pipeline's trained imputers (training medians).</p>
+      </details>
+      <button id="predictBtn" type="submit" class="btn-primary w-full py-3"><i class="fa-solid fa-bolt mr-2"></i>Predict next-hour PM2.5</button>
+      <p id="formMsg" class="hidden"></p>
+    </form>
+
+    <div class="lg:col-span-7 space-y-6">
+      <div class="card p-6 space-y-5">
+        <div class="flex justify-between items-center border-b border-slate-800 pb-3"><span class="text-xs font-bold uppercase tracking-wider text-slate-400">Next-hour model output</span><span id="modelName" class="text-xs text-slate-400">Random Forest</span></div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div class="bg-slate-950/80 p-6 rounded-2xl border border-slate-800 text-center"><div class="text-[11px] uppercase tracking-wider text-slate-400 font-bold">Predicted PM2.5 at t+1h</div><div id="predVal" class="text-5xl font-black text-amber-400 mt-2 metric">—</div><div class="text-xs text-slate-500 mt-1">µg/m³</div></div>
+          <div class="bg-slate-950/80 p-6 rounded-2xl border border-slate-800"><div class="text-[11px] uppercase tracking-wider text-slate-400 font-bold">Indicative PM2.5 sub-index</div><div id="subindexVal" class="text-3xl font-black text-cyan-400 mt-2">—</div><div id="categoryVal" class="text-lg font-bold text-white mt-1">Awaiting prediction</div></div>
+        </div>
+        <p id="aqiNote" class="bg-indigo-950/20 border border-indigo-900/50 rounded-xl p-3 text-xs text-indigo-200">The target is next-hour PM2.5. The category is an interpretation aid, not an official daily AQI.</p>
+      </div>
+
+      <div class="card p-5 space-y-3">
+        <div class="flex flex-wrap justify-between items-center gap-3">
+          <div class="text-sm font-bold text-white"><i class="fa-solid fa-sliders text-indigo-400 mr-2"></i>What-if: vary one input</div>
+          <div class="flex items-center gap-2 text-xs">
+            <select id="sweepField" class="field py-1.5 w-48"></select>
+            <button id="sweepCsv" class="chip" type="button"><i class="fa-solid fa-file-csv mr-1"></i>CSV</button>
+            <button class="png-btn" data-png="sweep"><i class="fa-solid fa-image mr-1"></i>PNG</button>
+          </div>
+        </div>
+        <div class="h-64"><canvas id="sweep"></canvas></div>
+        <p id="sweepNote" class="text-[11px] text-slate-500">Run a prediction, then pick an input to see how the forecast responds while every other input stays fixed.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card p-5 space-y-3">
+    <div class="flex justify-between"><div class="text-sm font-bold text-white"><i class="fa-solid fa-ranking-star text-cyan-400 mr-2"></i>What the next-hour model relies on (Random Forest feature importance)</div><button class="png-btn" data-png="importance"><i class="fa-solid fa-image mr-1"></i>PNG</button></div>
+    <div class="h-72"><canvas id="importance"></canvas></div>
+    <p class="text-[11px] text-slate-500">Week 6 selected model; 2024 test MAE 16.18 vs persistence 15.19, RMSE 32.36 vs 36.70. Current PM2.5 and the 1-hour lag carry about 80% of the importance.</p>
+  </section>
+</main>
+
+<script src="/static/common.js"></script>
+<script>
+renderHeader('Next-hour PM2.5 prediction with what-if testing');
+const FIELDS = {
+  history: [['pm25_current','Current PM2.5 *',0],['pm25_lag_1h','1h earlier',0],['pm25_lag_3h','3h earlier',0],['pm25_lag_6h','6h earlier',0],['pm25_lag_24h','24h earlier',0]],
+  main: [['pm10','PM10',0],['temperature','Temperature °C',null],['humidity','Humidity %',0],['wind_speed','Wind speed m/s',0],['wind_direction','Wind direction °',0],['no2','NO₂',0],['so2','SO₂',0]],
+  advanced: [['co','CO',0],['no','NO',0],['nox','NOX',0],['o3','O₃',0],['pressure','Pressure hPa',850],['solar_radiation','Solar radiation',0],['rain','Rain',0]],
+};
+const SWEEPABLE = {pm25_current:'Current PM2.5', pm25_lag_1h:'PM2.5 1h earlier', pm25_lag_24h:'PM2.5 24h earlier', pm10:'PM10', temperature:'Temperature', humidity:'Humidity', wind_speed:'Wind speed', wind_direction:'Wind direction', no2:'NO₂', so2:'SO₂', co:'CO', o3:'O₃', rain:'Rain'};
+const ALL = [...FIELDS.history, ...FIELDS.main, ...FIELDS.advanced].map(f => f[0]);
+let lastSweep = null;
+
+for (const [group, target] of [['history','historyFields'],['main','mainFields'],['advanced','advancedFields']]) {
+  $(target).innerHTML = FIELDS[group].map(([id, label, min], i) =>
+    `<label class="space-y-1 ${group === 'history' && i === 4 ? 'col-span-2' : ''}"><span class="label">${label}</span><input id="${id}" type="number" step="0.1" ${min !== null ? `min="${min}"` : ''} class="field" /></label>`).join('');
+}
+$('sweepField').innerHTML = Object.entries(SWEEPABLE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+
+function numOrNull(id){ const v = $(id).value.trim(); return v === '' ? null : Number(v); }
+function payload(){
+  const p = {location:$('location').value, datetime:$('datetime').value};
+  for (const id of ALL) p[id] = numOrNull(id);
+  return p;
+}
+function loadExample(){
+  $('location').value = 'BARC'; $('datetime').value = '2024-12-30T14:00';
+  const vals = {pm25_current:118, pm25_lag_1h:112, pm25_lag_3h:105, pm25_lag_6h:92, pm25_lag_24h:126, pm10:180, temperature:24.5, humidity:68, wind_speed:2.1, wind_direction:80, no2:42.5, so2:14.2};
+  for (const id of ALL) $(id).value = vals[id] ?? '';
+}
+
+async function predict(ev){
+  ev && ev.preventDefault();
+  const msg = $('formMsg'); showMessage(msg, null);
+  if (!$('datetime').value || $('pm25_current').value === '') { showMessage(msg, 'Enter the time t and the current PM2.5.'); return; }
+  const btn = $('predictBtn'); btn.disabled = true;
+  try {
+    const d = await postJSON('/api/predict', payload());
+    $('predVal').textContent = d.predicted_pm25_next_hour.toFixed(2);
+    $('subindexVal').textContent = d.indicative_pm25_subindex;
+    $('categoryVal').textContent = d.category;
+    $('categoryVal').style.color = AQI_COLORS[d.category] || '#fff';
+    $('aqiNote').textContent = d.official_aqi_note;
+    $('modelName').textContent = d.model;
+    await sweep();
+  } catch (e) { showMessage(msg, e.message); }
+  finally { btn.disabled = false; }
+}
+
+async function sweep(){
+  if ($('pm25_current').value === '' || !$('datetime').value) return;
+  const field = $('sweepField').value;
+  try {
+    const s = await postJSON('/api/predict/sensitivity', {...payload(), field, steps:30});
+    lastSweep = s;
+    const marker = s.values.map(v => null);
+    if (s.current_value !== null) {
+      const i = s.values.reduce((best, v, j) => Math.abs(v - s.current_value) < Math.abs(s.values[best] - s.current_value) ? j : best, 0);
+      marker[i] = s.current_prediction;
+    }
+    draw('sweep', {type:'line', data:{labels:s.values.map(v => fmt(v, v < 20 ? 1 : 0)), datasets:[
+      {label:'Predicted PM2.5 at t+1h', data:s.predictions, borderColor:'#22d3ee', backgroundColor:'rgba(34,211,238,.12)', fill:true, pointRadius:0, stepped:false, tension:.1},
+      {label:'Your input', data:marker, borderColor:'#f59e0b', backgroundColor:'#f59e0b', pointRadius:6, showLine:false}]},
+      options:lineOptions('µg/m³', SWEEPABLE[field])});
+    $('sweepNote').textContent = s.note;
+  } catch (e) { $('sweepNote').textContent = e.message; }
+}
+
+async function loadImportance(){
+  const {features} = await api('/api/predict/feature-importance?top=12');
+  draw('importance', {type:'bar', data:{labels:features.map(f => f.feature), datasets:[{data:features.map(f => f.importance), backgroundColor:'#38bdf8', borderRadius:4}]},
+    options:{indexAxis:'y', responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{x:{title:{display:true, text:'importance'}}, y:{grid:{display:false}}}}});
+}
+
+$('form').addEventListener('submit', predict);
+$('exampleBtn').addEventListener('click', loadExample);
+$('sweepField').addEventListener('change', sweep);
+$('sweepCsv').addEventListener('click', () => {
+  if (!lastSweep) return;
+  downloadText(toCSV([lastSweep.field, 'predicted_pm25_next_hour'], lastSweep.values.map((v, i) => [v, lastSweep.predictions[i]])), `whatif_${lastSweep.field}.csv`);
+});
+loadExample(); predict(); loadImportance().catch(() => {});
+</script>
+</body>
+</html>

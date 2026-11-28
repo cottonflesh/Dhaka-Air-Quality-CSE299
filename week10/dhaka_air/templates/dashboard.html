@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dhaka Air Dashboard</title>
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="min-h-screen antialiased">
+<main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+  <section class="card p-4 grid grid-cols-2 md:grid-cols-6 gap-3 text-xs items-end">
+    <label class="space-y-1 col-span-2"><span class="label">Dataset</span><select id="dataset" class="field"></select></label>
+    <label class="space-y-1"><span class="label">Station</span><select id="station" class="field"></select></label>
+    <label class="space-y-1"><span class="label">From</span><input id="start" type="date" class="field" /></label>
+    <label class="space-y-1"><span class="label">To</span><input id="end" type="date" class="field" /></label>
+    <label class="space-y-1"><span class="label">Variable</span><select id="variable" class="field"></select></label>
+    <div class="col-span-2 md:col-span-6 flex flex-wrap gap-2 justify-end">
+      <button id="reset" class="btn-ghost"><i class="fa-solid fa-rotate-left mr-1"></i>Reset</button>
+      <a id="summaryCsv" class="btn-ghost" href="#"><i class="fa-solid fa-file-csv mr-1"></i>Summary CSV</a>
+      <button id="apply" class="btn-primary text-xs px-6">Apply filters</button>
+    </div>
+    <p id="filterError" class="hidden col-span-full"></p>
+  </section>
+
+  <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="card p-4"><div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Hourly records</div><div id="kRecords" class="text-2xl font-black text-white metric mt-1">—</div><div id="kPeriod" class="text-[11px] text-slate-400">—</div></div>
+    <div class="card p-4"><div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Mean PM2.5</div><div class="mt-1"><span id="kMean" class="text-2xl font-black text-amber-400 metric">—</span> <span class="text-xs text-slate-500">µg/m³</span></div><div id="kMedian" class="text-[11px] text-slate-400">—</div></div>
+    <div class="card p-4"><div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Unhealthy days or worse</div><div id="kUnhealthy" class="text-2xl font-black text-rose-400 metric mt-1">—</div><div id="kDays" class="text-[11px] text-slate-400">—</div></div>
+    <div class="card p-4"><div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Latest reading in range</div><div class="mt-1"><span id="kLatest" class="text-2xl font-black text-cyan-400 metric">—</span> <span class="text-xs text-slate-500">µg/m³</span></div><div id="kLatestWhen" class="text-[11px] text-slate-400">—</div></div>
+  </section>
+
+  <section class="card p-5 space-y-3">
+    <div class="flex flex-wrap justify-between items-center gap-3">
+      <div class="text-sm font-bold text-white"><i class="fa-solid fa-chart-line text-cyan-400 mr-2"></i><span id="trendTitle">PM2.5 trend</span></div>
+      <div class="flex items-center gap-2">
+        <div id="freqChips" class="flex gap-1"><button class="chip" data-f="day">Daily</button><button class="chip" data-f="week">Weekly</button><button class="chip active" data-f="month">Monthly</button></div>
+        <a id="csvLink" class="chip" href="#"><i class="fa-solid fa-file-csv mr-1"></i>CSV</a>
+        <button class="png-btn" data-png="trend"><i class="fa-solid fa-image mr-1"></i>PNG</button>
+      </div>
+    </div>
+    <div class="h-80"><canvas id="trend"></canvas></div>
+    <p class="text-[11px] text-slate-500">Each station is drawn separately, so a station joining the network (DoE in 2023) does not shift a combined average. Gaps are periods with too few readings: a day needs 18 measured hours, a week or month a quarter of its hours.</p>
+  </section>
+
+  <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="card p-5 space-y-3"><div class="flex justify-between"><div class="text-sm font-bold text-white"><i class="fa-solid fa-calendar text-indigo-400 mr-2"></i>Seasonal profile (mean by month)</div><button class="png-btn" data-png="monthly"><i class="fa-solid fa-image mr-1"></i>PNG</button></div><div class="h-64"><canvas id="monthly"></canvas></div></div>
+    <div class="card p-5 space-y-3"><div class="flex justify-between"><div class="text-sm font-bold text-white"><i class="fa-solid fa-clock text-indigo-400 mr-2"></i>Daily profile (mean by hour)</div><button class="png-btn" data-png="hourly"><i class="fa-solid fa-image mr-1"></i>PNG</button></div><div class="h-64"><canvas id="hourly"></canvas></div></div>
+  </section>
+
+  <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="card p-5 space-y-3">
+      <div class="flex justify-between"><div class="text-sm font-bold text-white"><i class="fa-solid fa-lungs text-rose-400 mr-2"></i>Days by PM2.5 category, per year</div><button class="png-btn" data-png="aqi"><i class="fa-solid fa-image mr-1"></i>PNG</button></div>
+      <div class="h-72"><canvas id="aqi"></canvas></div>
+      <p class="text-[11px] text-slate-500">Station-days with ≥18 measured hours, classified by 24-hour mean using the U.S. EPA (2024) PM2.5 breakpoints. Indicative only, not an official AQI.</p>
+    </div>
+    <div class="card p-5 space-y-3">
+      <div class="flex justify-between"><div class="text-sm font-bold text-white"><i class="fa-solid fa-signal text-emerald-400 mr-2"></i>PM2.5 data coverage per year</div><button class="png-btn" data-png="coverage"><i class="fa-solid fa-image mr-1"></i>PNG</button></div>
+      <div class="h-72"><canvas id="coverage"></canvas></div>
+      <p class="text-[11px] text-slate-500">Share of hours with a PM2.5 reading within each station's active period (whole dataset).</p>
+    </div>
+  </section>
+
+  <section class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+    <div class="card p-5 lg:col-span-3 overflow-x-auto">
+      <div class="text-sm font-bold text-white mb-3"><i class="fa-solid fa-table text-cyan-400 mr-2"></i>Pollutant and weather summary</div>
+      <table class="w-full text-xs metric"><thead class="text-slate-400 text-left"><tr><th class="py-1.5 pr-3">Variable</th><th class="pr-3">Unit</th><th class="pr-3 text-right">Coverage</th><th class="pr-3 text-right">Mean</th><th class="pr-3 text-right">Median</th><th class="pr-3 text-right">95th pct</th><th class="text-right">Max</th></tr></thead><tbody id="varTable" class="divide-y divide-slate-800"></tbody></table>
+    </div>
+    <div class="card p-5 lg:col-span-2 overflow-x-auto">
+      <div class="text-sm font-bold text-white mb-3"><i class="fa-solid fa-tower-broadcast text-cyan-400 mr-2"></i>Stations in range</div>
+      <table class="w-full text-xs metric"><thead class="text-slate-400 text-left"><tr><th class="py-1.5 pr-3">Station</th><th class="pr-3 text-right">Records</th><th class="pr-3 text-right">PM2.5 cov.</th><th class="text-right">Mean PM2.5</th></tr></thead><tbody id="stationTable" class="divide-y divide-slate-800"></tbody></table>
+    </div>
+  </section>
+
+  <section class="card p-6 space-y-5">
+    <div class="flex flex-wrap justify-between items-center gap-3">
+      <div><h2 class="text-base font-bold text-white"><i class="fa-solid fa-microchip text-indigo-400 mr-2"></i>Model comparison and error analysis</h2><p class="text-xs text-slate-400 mt-1">Saved Week 6 and Week 8 results on the built-in data. Validation is 2023, test is 2024.</p></div>
+      <div class="flex items-center gap-2"><div id="horizonChips" class="flex gap-1"><button class="chip active" data-h="24">24 hours</button><button class="chip" data-h="168">7 days</button></div>
+        <a class="chip" href="/api/export/model-comparison.csv"><i class="fa-solid fa-file-csv mr-1"></i>CSV</a></div>
+    </div>
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800 space-y-2"><div class="flex justify-between"><div class="text-xs font-bold text-slate-300 uppercase tracking-wider">Week 8 error by method</div><button class="png-btn" data-png="models"><i class="fa-solid fa-image mr-1"></i>PNG</button></div><div class="h-64"><canvas id="models"></canvas></div></div>
+      <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800 space-y-2"><div class="flex justify-between"><div class="text-xs font-bold text-slate-300 uppercase tracking-wider">2024 test MAE by forecast hour</div><button class="png-btn" data-png="lead"><i class="fa-solid fa-image mr-1"></i>PNG</button></div><div class="h-64"><canvas id="lead"></canvas></div><p id="crossover" class="text-[11px] text-amber-200"></p></div>
+    </div>
+    <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+      <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800 space-y-2 lg:col-span-3"><div class="flex justify-between"><div class="text-xs font-bold text-slate-300 uppercase tracking-wider" id="exampleTitle">Example forecast vs measured</div><button class="png-btn" data-png="example"><i class="fa-solid fa-image mr-1"></i>PNG</button></div><div class="h-64"><canvas id="example"></canvas></div></div>
+      <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800 lg:col-span-2 overflow-x-auto"><div class="text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">Week 6 next-hour test (2024)</div>
+        <table class="w-full text-xs metric"><thead class="text-slate-400 text-left"><tr><th class="py-1.5 pr-3">Model</th><th class="pr-3 text-right">MAE</th><th class="pr-3 text-right">RMSE</th><th class="text-right">R²</th></tr></thead><tbody id="week6Table" class="divide-y divide-slate-800"></tbody></table></div>
+    </div>
+  </section>
+  <p id="dataNote" class="text-[11px] text-slate-500"></p>
+</main>
+
+<script src="/static/common.js"></script>
+<script>
+renderHeader('Historical measurements, model results and forecasts for Dhaka PM2.5');
+const state = {frequency:'month', horizon:24, meta:null};
+const err = $('filterError');
+
+function query(extra={}){
+  return new URLSearchParams({dataset:$('dataset').value, station:$('station').value, start:$('start').value, end:$('end').value, ...extra}).toString();
+}
+
+async function loadMeta(){
+  state.meta = await api('/api/dashboard/meta?dataset=' + encodeURIComponent($('dataset').value));
+  $('station').innerHTML = '<option value="All">All stations</option>' + state.meta.stations.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+  if (!$('variable').options.length) $('variable').innerHTML = state.meta.variables.map(v => `<option value="${v}">${v} (${state.meta.units[v]})</option>`).join('');
+  resetFilters();
+}
+function resetFilters(){
+  $('station').value = 'All'; $('variable').value = 'PM2.5';
+  $('start').value = state.meta.first_day; $('end').value = state.meta.last_day;
+  $('start').min = $('end').min = state.meta.first_day; $('start').max = $('end').max = state.meta.last_day;
+}
+
+async function loadSummary(){
+  const s = await api('/api/dashboard/summary?' + query());
+  $('summaryCsv').href = '/api/export/summary.csv?' + query();
+  $('kRecords').textContent = s.records.toLocaleString();
+  $('kPeriod').textContent = `${s.start} → ${s.end} • ${s.stations} station${s.stations === 1 ? '' : 's'}`;
+  $('kMean').textContent = fmt(s.pm25_mean);
+  $('kMedian').textContent = `Median ${fmt(s.pm25_median)} • 95th pct ${fmt(s.pm25_p95)}`;
+  $('kUnhealthy').textContent = s.unhealthy_day_pct === null ? '—' : fmt(s.unhealthy_day_pct) + '%';
+  $('kDays').textContent = `of ${s.valid_days.toLocaleString()} complete station-days`;
+  const l = s.latest_observation;
+  $('kLatest').textContent = l ? fmt(l.pm25) : '—';
+  $('kLatestWhen').textContent = l ? `${l.station} • ${l.datetime.replace('T', ' ').slice(0, 16)}` : 'No PM2.5 in range';
+  $('varTable').innerHTML = s.variables.map(v => `<tr><td class="py-1.5 pr-3 font-semibold text-slate-200">${v.variable}</td><td class="pr-3 text-slate-500">${v.unit}</td><td class="pr-3 text-right">${fmt(v.coverage_pct)}%</td><td class="pr-3 text-right">${fmt(v.mean)}</td><td class="pr-3 text-right">${fmt(v.median)}</td><td class="pr-3 text-right">${fmt(v.p95)}</td><td class="text-right">${fmt(v.max)}</td></tr>`).join('');
+  $('stationTable').innerHTML = s.station_rows.map((r, i) => `<tr><td class="py-1.5 pr-3 font-semibold" style="color:${stationColor(r.station, i)}">${escapeHtml(r.station)}</td><td class="pr-3 text-right">${r.records.toLocaleString()}</td><td class="pr-3 text-right">${fmt(r.pm25_coverage_pct)}%</td><td class="text-right">${fmt(r.pm25_mean)}</td></tr>`).join('') || '<tr><td colspan="4" class="py-2 text-slate-500">No records in range</td></tr>';
+  $('dataNote').textContent = s.note;
+}
+
+async function loadTrend(){
+  const variable = $('variable').value;
+  const params = query({frequency:state.frequency, variable});
+  const h = await api('/api/dashboard/history?' + params);
+  $('csvLink').href = '/api/export/history.csv?' + params;
+  $('trendTitle').textContent = `${variable} trend (${state.frequency}ly mean, ${h.unit})`;
+  draw('trend', {type:'line', data:{labels:h.labels, datasets:h.series.map((s, i) => ({label:s.name, data:s.values, borderColor:stationColor(s.name, i), backgroundColor:stationColor(s.name, i), borderWidth:state.frequency === 'day' ? 1 : 2, pointRadius:0, tension:.2}))}, options:lineOptions(h.unit)});
+}
+
+async function loadProfiles(){
+  const p = await api('/api/dashboard/profiles?' + query({variable:$('variable').value}));
+  const ds = list => list.map((s, i) => ({label:s.name, data:s.values, borderColor:stationColor(s.name, i), backgroundColor:stationColor(s.name, i), borderWidth:2, pointRadius:2, tension:.3}));
+  draw('monthly', {type:'line', data:{labels:p.months, datasets:ds(p.monthly)}, options:lineOptions(p.unit)});
+  draw('hourly', {type:'line', data:{labels:p.hours, datasets:ds(p.hourly)}, options:lineOptions(p.unit)});
+}
+
+async function loadAqi(){
+  const a = await api('/api/dashboard/aqi-days?' + query());
+  draw('aqi', {type:'bar', data:{labels:a.years, datasets:a.categories.map(c => ({label:c, data:a.counts[c], backgroundColor:AQI_COLORS[c]}))},
+    options:{responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'bottom', labels:{boxWidth:10, font:{size:10}}}}, scales:{x:{stacked:true, grid:{display:false}}, y:{stacked:true, title:{display:true, text:'station-days'}}}}});
+}
+
+async function loadCoverage(){
+  const c = await api('/api/dashboard/coverage?dataset=' + encodeURIComponent($('dataset').value));
+  draw('coverage', {type:'bar', data:{labels:c.years, datasets:c.series.map((s, i) => ({label:s.name, data:s.values, backgroundColor:stationColor(s.name, i), borderRadius:3}))},
+    options:{responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top', labels:{boxWidth:12}}}, scales:{x:{grid:{display:false}}, y:{min:0, max:100, title:{display:true, text:'% of hours'}}}}});
+}
+
+async function loadModels(){
+  const m = await api('/api/dashboard/model-metrics');
+  const rows = m.week8.filter(r => r.HorizonHours === state.horizon);
+  const methods = ['Gradient boosting', 'Daily repeat', 'Persistence'];
+  const value = (split, method, key) => (rows.find(r => r.Split === split && r.Model === method) || {})[key] ?? null;
+  draw('models', {type:'bar', data:{labels:['Validation MAE', 'Validation RMSE', 'Test MAE', 'Test RMSE'],
+    datasets:methods.map(method => ({label:method, backgroundColor:MODEL_COLORS[method], borderRadius:4,
+      data:[value('validation', method, 'MAE'), value('validation', method, 'RMSE'), value('test', method, 'MAE'), value('test', method, 'RMSE')]}))},
+    options:{responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top', labels:{boxWidth:12}}}, scales:{x:{grid:{display:false}}, y:{beginAtZero:true, title:{display:true, text:'µg/m³'}}}}});
+  $('week6Table').innerHTML = m.week6_test.map(r => `<tr><td class="py-1.5 pr-3 text-slate-200">${r.Model.replace(' (next hour = current PM2.5)', '')}</td><td class="pr-3 text-right">${fmt(r.MAE, 2)}</td><td class="pr-3 text-right">${fmt(r.RMSE, 2)}</td><td class="text-right">${fmt(r.R2, 3)}</td></tr>`).join('');
+}
+
+async function loadLead(){
+  const e = await api(`/api/dashboard/lead-errors?horizon=${state.horizon}&split=test`);
+  draw('lead', {type:'line', data:{labels:e.lead_hours, datasets:Object.entries(e.models).map(([name, v]) => ({label:name, data:v.mae, borderColor:MODEL_COLORS[name], backgroundColor:MODEL_COLORS[name], borderWidth:2, pointRadius:0, tension:.2}))},
+    options:lineOptions('MAE (µg/m³)', 'hours ahead')});
+  $('crossover').textContent = e.gb_beats_persistence_from_lead
+    ? `Persistence is more accurate for the first ${e.gb_beats_persistence_from_lead - 1} hour(s); gradient boosting is better from hour ${e.gb_beats_persistence_from_lead} onward.` : '';
+}
+
+async function loadExample(){
+  const x = await api(`/api/dashboard/example-forecast?horizon=${state.horizon}`);
+  $('exampleTitle').textContent = `Example: ${x.station}, forecast made ${x.origin.slice(0, 16)}`;
+  const datasets = [{label:'Measured', data:x.actual, borderColor:MODEL_COLORS.Measured, backgroundColor:MODEL_COLORS.Measured, borderWidth:2, pointRadius:0, borderDash:[4, 3]}]
+    .concat(Object.entries(x.models).map(([name, v]) => ({label:name, data:v, borderColor:MODEL_COLORS[name], backgroundColor:MODEL_COLORS[name], borderWidth:2, pointRadius:0, tension:.2})));
+  draw('example', {type:'line', data:{labels:x.timestamps.map(t => t.slice(5, 16)), datasets}, options:lineOptions('PM2.5 (µg/m³)')});
+}
+
+async function refreshFiltered(){
+  showMessage(err, null);
+  try { await Promise.all([loadSummary(), loadTrend(), loadProfiles(), loadAqi()]); }
+  catch (e) { showMessage(err, e.message); }
+}
+async function refreshModels(){
+  try { await Promise.all([loadModels(), loadLead(), loadExample()]); }
+  catch (e) { showMessage(err, e.message); }
+}
+async function switchDataset(){
+  setActiveDataset($('dataset').value);
+  try { await loadMeta(); } catch (e) { showMessage(err, e.message); return; }
+  refreshFiltered(); loadCoverage().catch(e => showMessage(err, e.message));
+}
+
+function chipGroup(id, attr, onPick){
+  $(id).addEventListener('click', ev => {
+    const btn = ev.target.closest('button'); if (!btn) return;
+    [...$(id).children].forEach(b => b.classList.toggle('active', b === btn));
+    onPick(btn.dataset[attr]);
+  });
+}
+chipGroup('freqChips', 'f', f => { state.frequency = f; loadTrend().catch(e => showMessage(err, e.message)); });
+chipGroup('horizonChips', 'h', h => { state.horizon = Number(h); refreshModels(); });
+$('apply').addEventListener('click', refreshFiltered);
+$('reset').addEventListener('click', () => { resetFilters(); refreshFiltered(); });
+$('dataset').addEventListener('change', switchDataset);
+
+(async () => {
+  try { await fillDatasetSelect($('dataset')); } catch (e) { showMessage(err, e.message); return; }
+  await switchDataset(); refreshModels();
+})();
+</script>
+</body>
+</html>

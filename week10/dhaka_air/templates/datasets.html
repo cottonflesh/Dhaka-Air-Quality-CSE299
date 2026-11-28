@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datasets</title>
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="min-h-screen antialiased">
+<main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+  <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <form id="uploadForm" class="card p-5 space-y-4 lg:col-span-5">
+      <div class="border-b border-slate-800 pb-3"><div class="text-sm font-bold text-white"><i class="fa-solid fa-upload text-cyan-400 mr-2"></i>Add a dataset</div>
+        <p class="text-xs text-slate-400 mt-1">CSV or Excel (.xlsx), up to 50 MB, one row per station-hour.</p></div>
+      <label class="block space-y-1 text-xs"><span class="label">File</span><input id="file" type="file" accept=".csv,.xlsx,.xlsm" class="field file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1 file:text-slate-200" required></label>
+      <div class="grid grid-cols-2 gap-3 text-xs">
+        <label class="space-y-1"><span class="label">Dataset name</span><input id="name" class="field" placeholder="e.g. BARC January 2025"></label>
+        <label class="space-y-1"><span class="label">Station if the file has none</span><input id="defaultStation" class="field" value="Uploaded"></label>
+      </div>
+      <div class="text-[11px] text-slate-400 bg-slate-950/50 border border-slate-800 rounded-xl p-3 space-y-1">
+        <div><b class="text-slate-200">Required:</b> a timestamp (<code>DateTime</code>, <code>Timestamp</code>, or <code>Date</code> + <code>Time</code>) and <code>PM2.5</code>.</div>
+        <div><b class="text-slate-200">Optional:</b> <code>Location</code>/<code>Station</code>, PM10, NO2, SO2, CO, O3, temperature, humidity, wind, pressure, rain. Common spellings and units in headers are recognised.</div>
+        <div><a href="/static/sample_upload.csv" class="text-cyan-400 hover:text-cyan-300" download><i class="fa-solid fa-file-csv mr-1"></i>Download a sample file</a> (real BARC readings, Jan 2024, in a different column layout).</div>
+      </div>
+      <div class="flex gap-2">
+        <button id="validateBtn" type="button" class="btn-ghost flex-1"><i class="fa-solid fa-clipboard-check mr-1"></i>Validate only</button>
+        <button id="uploadBtn" type="submit" class="btn-primary flex-1 text-sm"><i class="fa-solid fa-cloud-arrow-up mr-1"></i>Validate &amp; save</button>
+      </div>
+      <p id="uploadMsg" class="hidden"></p>
+    </form>
+
+    <section id="reportCard" class="card p-5 space-y-4 lg:col-span-7">
+      <div class="text-sm font-bold text-white"><i class="fa-solid fa-clipboard-list text-indigo-400 mr-2"></i>Validation report</div>
+      <div id="report" class="text-xs text-slate-400">Choose a file and press <b>Validate only</b> to check it without saving.</div>
+    </section>
+  </section>
+
+  <section class="card p-5 space-y-3 overflow-x-auto">
+    <div class="flex justify-between items-center"><div class="text-sm font-bold text-white"><i class="fa-solid fa-database text-cyan-400 mr-2"></i>Available datasets</div><span class="text-[11px] text-slate-500">The selected dataset is used by the dashboard and forecast pages.</span></div>
+    <table class="w-full text-xs metric"><thead class="text-slate-400 text-left"><tr><th class="py-1.5 pr-3">Name</th><th class="pr-3">Stations</th><th class="pr-3">Period</th><th class="pr-3 text-right">Rows</th><th class="text-right">Actions</th></tr></thead><tbody id="datasetTable" class="divide-y divide-slate-800"></tbody></table>
+  </section>
+
+  <section id="evalCard" class="card p-5 space-y-4 hidden">
+    <div class="flex flex-wrap justify-between items-center gap-3">
+      <div><div class="text-sm font-bold text-white"><i class="fa-solid fa-flask text-amber-400 mr-2"></i><span id="evalTitle">Model evaluation</span></div><p id="evalSub" class="text-[11px] text-slate-400 mt-1"></p></div>
+      <div class="flex items-center gap-2"><div id="evalHorizon" class="flex gap-1"><button class="chip active" data-h="24">24 hours</button><button class="chip" data-h="168">7 days</button></div>
+        <button id="evalCsv" class="chip"><i class="fa-solid fa-file-csv mr-1"></i>CSV</button><button class="png-btn" data-png="evalLead"><i class="fa-solid fa-image mr-1"></i>PNG</button></div>
+    </div>
+    <p id="evalMsg" class="hidden"></p>
+    <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+      <div class="lg:col-span-2 overflow-x-auto"><table class="w-full text-xs metric"><thead class="text-slate-400 text-left"><tr><th class="py-1.5 pr-3">Method</th><th class="pr-3 text-right">MAE</th><th class="pr-3 text-right">RMSE</th><th class="text-right">Hours</th></tr></thead><tbody id="evalTable" class="divide-y divide-slate-800"></tbody></table>
+        <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-4 mb-1">By station</div>
+        <table class="w-full text-xs metric"><thead class="text-slate-400 text-left"><tr><th class="py-1.5 pr-3">Station</th><th class="pr-3">Method</th><th class="pr-3 text-right">MAE</th><th class="text-right">RMSE</th></tr></thead><tbody id="evalStations" class="divide-y divide-slate-800"></tbody></table></div>
+      <div class="lg:col-span-3"><div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">MAE by forecast hour</div><div class="h-72"><canvas id="evalLead"></canvas></div></div>
+    </div>
+    <p id="evalNote" class="text-[11px] text-slate-500"></p>
+  </section>
+</main>
+
+<script src="/static/common.js"></script>
+<script>
+renderHeader('Upload, validate and test new air-quality datasets');
+let evalTarget = null, evalHorizon = 24, lastEval = null;
+
+function reportHtml(r, saved, preview){
+  if (!r || !Object.keys(r).length) return '';
+  const mapping = Object.entries(r.column_mapping || {}).map(([src, std]) => `<tr><td class="py-1 pr-3 text-slate-300">${escapeHtml(src)}</td><td class="text-cyan-300">→ ${escapeHtml(std)}</td></tr>`).join('');
+  const list = (items, cls) => items && items.length ? `<ul class="list-disc ml-5 space-y-1 ${cls}">${items.map(i => `<li>${escapeHtml(i)}</li>`).join('')}</ul>` : '';
+  const stat = (label, value) => `<div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2"><div class="text-[10px] text-slate-500">${label}</div><div class="font-bold text-white">${value}</div></div>`;
+  const cols = preview && preview.length ? Object.keys(preview[0]).filter(c => preview.some(row => row[c] !== null)) : [];
+  const table = cols.length ? `<div class="overflow-x-auto"><table class="w-full text-[11px] metric"><thead class="text-slate-500 text-left"><tr>${cols.map(c => `<th class="pr-3 py-1">${escapeHtml(c)}</th>`).join('')}</tr></thead><tbody class="divide-y divide-slate-800">${preview.map(row => `<tr>${cols.map(c => `<td class="pr-3 py-1">${row[c] === null ? '<span class="text-slate-600">—</span>' : escapeHtml(row[c])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '';
+  return `
+    ${r.errors && r.errors.length ? `<div class="text-rose-300 bg-rose-950/30 border border-rose-900/60 rounded-xl p-3"><b>Cannot use this file</b>${list(r.errors, '')}</div>`
+      : `<div class="text-emerald-300 bg-emerald-950/30 border border-emerald-900/60 rounded-xl p-3"><i class="fa-solid fa-circle-check mr-1"></i>${saved ? 'Valid and saved.' : 'Valid. Press “Validate &amp; save” to add it.'}</div>`}
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+      ${stat('Rows in file', (r.rows_in_file ?? 0).toLocaleString())}${stat('Rows kept', (r.rows_kept ?? 0).toLocaleString())}
+      ${stat('Duplicates removed', r.duplicates_removed ?? '—')}${stat('Bad timestamps dropped', r.invalid_timestamps_dropped ?? '—')}
+      ${stat('Stations', escapeHtml((r.stations || []).join(', ') || '—'))}${stat('PM2.5 coverage', r.pm25_coverage_pct !== undefined ? r.pm25_coverage_pct + '%' : '—')}
+      ${stat('First', (r.first_timestamp || '—').replace('T', ' ').slice(0, 16))}${stat('Last', (r.last_timestamp || '—').replace('T', ' ').slice(0, 16))}
+    </div>
+    ${r.warnings && r.warnings.length ? `<div class="text-amber-200 bg-amber-950/20 border border-amber-900/50 rounded-xl p-3"><b>Warnings</b>${list(r.warnings, '')}</div>` : ''}
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div><div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Columns recognised${r.timestamp_source ? ` • time from “${escapeHtml(r.timestamp_source)}”` : ''}</div><table class="text-[11px]">${mapping || '<tr><td class="text-slate-500">none</td></tr>'}</table></div>
+      <div><div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Ignored columns</div><div class="text-[11px] text-slate-500">${escapeHtml((r.ignored_columns || []).join(', ') || 'none')}</div></div>
+    </div>
+    ${table ? `<div><div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Cleaned preview (first 10 rows)</div>${table}</div>` : ''}`;
+}
+
+async function send(save){
+  const msg = $('uploadMsg'); showMessage(msg, null);
+  const file = $('file').files[0];
+  if (!file) { showMessage(msg, 'Choose a CSV or Excel file first.'); return; }
+  const body = new FormData();
+  body.append('file', file); body.append('name', $('name').value || file.name.replace(/\.[^.]+$/, ''));
+  body.append('default_station', $('defaultStation').value); body.append('save', save ? 'true' : 'false');
+  for (const b of [$('validateBtn'), $('uploadBtn')]) b.disabled = true;
+  showMessage(msg, save ? 'Uploading and cleaning…' : 'Checking…', 'info');
+  try {
+    const r = await api('/api/datasets', {method:'POST', body});
+    $('report').innerHTML = reportHtml(r.report, r.saved, r.preview);
+    if (r.saved) {
+      setActiveDataset(r.dataset.id);
+      showMessage(msg, `Saved as “${r.dataset.name}” and selected for the dashboard and forecast pages.`, 'ok');
+      await loadDatasets();
+    } else showMessage(msg, null);
+  } catch (e) {
+    showMessage(msg, e.message);
+    if (e.detail && e.detail.report) $('report').innerHTML = reportHtml({...e.detail.report, errors:e.detail.report.errors && e.detail.report.errors.length ? e.detail.report.errors : [e.message]}, false, null);
+  } finally { for (const b of [$('validateBtn'), $('uploadBtn')]) b.disabled = false; }
+}
+
+async function loadDatasets(){
+  const {datasets} = await api('/api/datasets');
+  const active = getActiveDataset();
+  $('datasetTable').innerHTML = datasets.map(d => {
+    const period = d.builtin ? '2012-11-01 → 2024-12-31' : `${(d.first_timestamp || '').slice(0, 10)} → ${(d.last_timestamp || '').slice(0, 10)}`;
+    const isActive = d.id === active;
+    return `<tr>
+      <td class="py-2 pr-3"><div class="font-semibold ${isActive ? 'text-cyan-300' : 'text-slate-200'}">${escapeHtml(d.name)}${isActive ? ' <span class="text-[10px] bg-cyan-950 border border-cyan-800 rounded px-1.5 py-0.5 ml-1">selected</span>' : ''}</div><div class="text-[10px] text-slate-500">${d.builtin ? escapeHtml(d.source) : 'Uploaded ' + escapeHtml((d.uploaded_at || '').replace('T', ' ').slice(0, 16)) + ' from ' + escapeHtml(d.original_filename)}</div></td>
+      <td class="pr-3">${escapeHtml(d.builtin ? 'BARC, Darussalam, DoE' : (d.stations || []).join(', '))}</td>
+      <td class="pr-3">${period}</td>
+      <td class="pr-3 text-right">${d.builtin ? '206,271' : (d.rows || 0).toLocaleString()}</td>
+      <td class="text-right space-x-1">
+        <button class="chip" data-act="use" data-id="${escapeHtml(d.id)}" title="Use on the dashboard and forecast pages"><i class="fa-solid fa-gauge mr-1"></i>Open</button>
+        <button class="chip" data-act="eval" data-id="${escapeHtml(d.id)}" data-name="${escapeHtml(d.name)}"><i class="fa-solid fa-flask mr-1"></i>Evaluate</button>
+        <a class="chip inline-block" href="/api/datasets/${encodeURIComponent(d.id)}/download"><i class="fa-solid fa-download mr-1"></i>CSV</a>
+        ${d.builtin ? '' : `<button class="chip text-rose-300" data-act="delete" data-id="${escapeHtml(d.id)}" data-name="${escapeHtml(d.name)}"><i class="fa-solid fa-trash mr-1"></i>Delete</button>`}
+      </td></tr>`;
+  }).join('');
+}
+
+async function evaluate(){
+  const msg = $('evalMsg'); showMessage(msg, 'Scoring forecasts…', 'info');
+  $('evalCard').classList.remove('hidden');
+  try {
+    const e = await api(`/api/datasets/${encodeURIComponent(evalTarget.id)}/evaluate?horizon=${evalHorizon}`);
+    lastEval = e; showMessage(msg, null);
+    $('evalTitle').textContent = `Model evaluation: ${evalTarget.name}`;
+    $('evalSub').textContent = `${e.origins} daily forecast origins (${e.first_origin.slice(0, 10)} → ${e.last_origin.slice(0, 10)})${Array.isArray(e.years) ? ' in ' + e.years.join(', ') : ''} • ${e.horizon}-hour horizon`;
+    $('evalTable').innerHTML = e.overall.map((r, i) => `<tr><td class="py-1.5 pr-3 font-semibold" style="color:${MODEL_COLORS[r.Model]}">${r.Model}${i === 0 ? ' <i class="fa-solid fa-trophy text-amber-400 ml-1" title="lowest RMSE"></i>' : ''}</td><td class="pr-3 text-right">${fmt(r.MAE, 2)}</td><td class="pr-3 text-right">${fmt(r.RMSE, 2)}</td><td class="text-right">${r.Hours.toLocaleString()}</td></tr>`).join('');
+    $('evalStations').innerHTML = e.by_station.map(r => `<tr><td class="py-1 pr-3">${escapeHtml(r.Station)}</td><td class="pr-3" style="color:${MODEL_COLORS[r.Model]}">${r.Model}</td><td class="pr-3 text-right">${fmt(r.MAE, 2)}</td><td class="text-right">${fmt(r.RMSE, 2)}</td></tr>`).join('');
+    draw('evalLead', {type:'line', data:{labels:e.lead_hours, datasets:Object.entries(e.lead_mae).map(([name, v]) => ({label:name, data:v, borderColor:MODEL_COLORS[name], backgroundColor:MODEL_COLORS[name], borderWidth:2, pointRadius:0, tension:.2}))}, options:lineOptions('MAE (µg/m³)', 'hours ahead')});
+    $('evalNote').textContent = e.note + (evalTarget.id === 'cams-bd' ? ' Built-in data is scored on 2024 only, the held-out test year.' : '');
+  } catch (err) { showMessage(msg, err.message); }
+}
+
+$('uploadForm').addEventListener('submit', ev => { ev.preventDefault(); send(true); });
+$('validateBtn').addEventListener('click', () => send(false));
+$('datasetTable').addEventListener('click', async ev => {
+  const btn = ev.target.closest('button[data-act]'); if (!btn) return;
+  const {act, id, name} = btn.dataset;
+  if (act === 'use') { setActiveDataset(id); location.href = '/'; }
+  if (act === 'eval') { evalTarget = {id, name}; evaluate(); $('evalCard').scrollIntoView({behavior:'smooth'}); }
+  if (act === 'delete') {
+    if (!confirm(`Delete the uploaded dataset “${name}”? This removes its cleaned file and cannot be undone.`)) return;
+    try { await api(`/api/datasets/${encodeURIComponent(id)}`, {method:'DELETE'}); if (getActiveDataset() === id) setActiveDataset('cams-bd'); await loadDatasets(); }
+    catch (e) { alert(e.message); }
+  }
+});
+$('evalHorizon').addEventListener('click', ev => {
+  const btn = ev.target.closest('button'); if (!btn || !evalTarget) return;
+  [...$('evalHorizon').children].forEach(b => b.classList.toggle('active', b === btn));
+  evalHorizon = Number(btn.dataset.h); evaluate();
+});
+$('evalCsv').addEventListener('click', () => {
+  if (!lastEval) return;
+  const rows = [...lastEval.overall.map(r => ['all', r.Model, r.MAE, r.RMSE, r.Hours]), ...lastEval.by_station.map(r => [r.Station, r.Model, r.MAE, r.RMSE, r.Hours])];
+  downloadText(toCSV(['station', 'method', 'MAE', 'RMSE', 'scored_hours'], rows), `evaluation_${evalTarget.id}_${lastEval.horizon}h.csv`);
+});
+loadDatasets().catch(e => showMessage($('uploadMsg'), e.message));
+</script>
+</body>
+</html>
